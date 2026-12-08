@@ -175,6 +175,7 @@ class GHOST_MASTER_HELPER_PT_WaypointMapPanel(bpy.types.Panel):
         grid.operator("object.wmap_link_selected_nodes", text="Link Selected")
         grid.operator("object.wmap_unlink", text="Unlink")
         grid.operator("object.wmap_subdiv", text="Subdivide")
+        grid.operator("object.wmap_create_node", text="Duplicate Node")
         grid.operator("object.wmap_toggle_one_way", text="Toggle One Way")
         grid.operator("object.wmap_toggle_dir", text="Toggle Dir")
         layout.separator()

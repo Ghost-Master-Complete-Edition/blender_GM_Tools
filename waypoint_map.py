@@ -151,7 +151,7 @@ def find_or_create_child_obj(parent, child_name):
 def get_color_for_waylink(l):
 
 
-    alpha = 0.7
+    alpha = 1.0
 
     if (l.get("reserved_1") == True):
         return (0,1,0,alpha)
@@ -254,6 +254,41 @@ def waypoint_update_timer():
     return 1.0
 
 
+def update_visualization_mesh_for_empty(e, size=0.1):
+
+    if (len(e.children) == 0):
+
+
+        vertices = [
+            (-size, -size, -size),
+            ( size, -size, -size),
+            ( size,  size, -size),
+            (-size,  size, -size),
+            (-size, -size,  size),
+            ( size, -size,  size),
+            ( size,  size,  size),
+            (-size,  size,  size),
+        ]
+
+        faces = [
+            (0, 3, 2, 1),  # Bottom
+            (4, 5, 6, 7),  # Top
+            (0, 1, 5, 4),  # Front
+            (2, 3, 7, 6),  # Back
+            (0, 4, 7, 3),  # Left
+            (1, 2, 6, 5),  # Right
+        ]
+
+        mesh = bpy.data.meshes.new(e.name + "_visual")
+        mesh.from_pydata(vertices, [], faces)
+        mesh.update()
+
+        obj = bpy.data.objects.new(e.name + "_visual", mesh)
+        bpy.context.collection.objects.link(obj)
+        obj.parent = e
+        obj.hide_select = True
+        
+
 def update_empties():
     wmap = bpy.context.scene.objects.get("Waypoint Map")
     if (wmap):
@@ -266,6 +301,7 @@ def update_empties():
                 if p.type == 'EMPTY':
                     p.empty_display_type = 'CUBE'
                     p.empty_display_size = 0.1
+                    update_visualization_mesh_for_empty(p, 0.1)
             
         wls = next((child for child in wmap.children if child.name == "Links"), None)
 
@@ -328,6 +364,53 @@ class OBJECT_OT_WaypointMapLinkSelectedNodes(bpy.types.Operator):
         l["p0"] = p0.name
         l["p1"] = p1.name
 
+        update_empties()
+        update_waylink_draw_vertices()
+
+        return {'FINISHED'}
+
+class OBJECT_OT_WaypointMapCreateConnectedNode(bpy.types.Operator):
+    bl_idname = "object.wmap_create_node"
+    bl_label = "Create Connected Node"
+    bl_options = {'REGISTER'}
+
+    def execute(self, context):
+
+        wmap = bpy.context.scene.objects.get("Waypoint Map")
+        wps = None
+        if (wmap):
+            wps = next((child for child in wmap.children if child.name == "Points"), None)
+        if (wps == None):
+            return {'CANCELLED'}
+
+        wls = next((child for child in wmap.children if child.name == "Links"), None)
+        if (wls == None):
+            return {'CANCELLED'}
+
+        new_objs = []
+        for obj in context.selected_objects:
+            if (obj.parent == wps):
+                new_obj = obj.copy()
+                bpy.context.collection.objects.link(new_obj)
+                new_obj.parent = wps
+
+                new_objs.append(new_obj)
+
+                # Also new waylink
+                new_link = bpy.data.objects.new("link", None)
+                bpy.context.collection.objects.link(new_link)
+                new_link.parent = wls
+
+                new_link["p0"] = obj.name
+                new_link["p1"] = new_obj.name
+
+
+        for obj in context.selected_objects:
+            obj.select_set(False)
+
+        for new_obj in new_objs:
+            new_obj.select_set(True)
+        
         update_empties()
         update_waylink_draw_vertices()
 
@@ -600,6 +683,7 @@ def register():
     bpy.utils.register_class(OBJECT_OT_WaypointMapUpdateEmpties)
     bpy.utils.register_class(OBJECT_OT_WaypointMapLinkSelectedNodes)
     bpy.utils.register_class(OBJECT_OT_WaypointMapUnlink)
+    bpy.utils.register_class(OBJECT_OT_WaypointMapCreateConnectedNode)
     bpy.utils.register_class(OBJECT_OT_WaypointMapSubdivide)
     bpy.utils.register_class(OBJECT_OT_WaypointMapToggleOneWay)
     bpy.utils.register_class(OBJECT_OT_WaypointMapToggleDir)
@@ -611,6 +695,7 @@ def unregister():
     bpy.utils.unregister_class(OBJECT_OT_WaypointMapUpdateEmpties)
     bpy.utils.unregister_class(OBJECT_OT_WaypointMapLinkSelectedNodes)
     bpy.utils.unregister_class(OBJECT_OT_WaypointMapUnlink)
+    bpy.utils.unregister_class(OBJECT_OT_WaypointMapCreateConnectedNode)
     bpy.utils.unregister_class(OBJECT_OT_WaypointMapSubdivide)
     bpy.utils.unregister_class(OBJECT_OT_WaypointMapToggleOneWay)
     bpy.utils.unregister_class(OBJECT_OT_WaypointMapToggleDir)
