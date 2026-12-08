@@ -4,6 +4,8 @@ from .map_editing import update_invisible_flag_visibility
 from .map_editing import update_floor_visibility
 from .map_editing import update_collider_visibility
 
+from .waypoint_map import update_waypoint_map_visibility
+
 class GHOST_MASTER_HELPER_PT_GeneralPanel(bpy.types.Panel):
     # Creates the main panel
     bl_label = "Ghost Master Tools General"
@@ -147,18 +149,44 @@ class GHOST_MASTER_HELPER_PT_EntityEditingPanel(bpy.types.Panel):
 
         #Add a button to relink UV Driver
         layout.operator("object.relink_uv_driver", text="Relink UV Driver")
+
+class GHOST_MASTER_HELPER_PT_WaypointMapPanel(bpy.types.Panel):
+    # Creates the waypoint map editing panel
+    bl_label = "Waypoint Map Editing"
+    bl_idname = "GHOST_MASTER_HELPER_PT_WaypointMapPanel"
+    bl_space_type = 'VIEW_3D'
+    bl_region_type = 'UI'
+    bl_category = "GM Tools"
+
+    bpy.types.Scene.draw_waypoint_map = bpy.props.BoolProperty(
+        name="Draw Waypoint Map",
+        default=False,
+        update=update_waypoint_map_visibility
+)
+
+    def draw(self, context):
+
+        layout = self.layout
+        layout.operator("object.wmap_update_empties", text="Update Empty Display")
+        layout.separator()
+        layout.prop(context.scene, "draw_waypoint_map", text="Draw Waypoint Map", toggle=True)
+
+        
+
         
 def register():
     bpy.utils.register_class(GHOST_MASTER_HELPER_PT_GeneralPanel)
     bpy.utils.register_class(GHOST_MASTER_HELPER_PT_MapEditingPanel)
     bpy.utils.register_class(GHOST_MASTER_HELPER_PT_GhostMasterAnimationPanel)
     bpy.utils.register_class(GHOST_MASTER_HELPER_PT_EntityEditingPanel)
+    bpy.utils.register_class(GHOST_MASTER_HELPER_PT_WaypointMapPanel)
 
 def unregister():
     bpy.utils.unregister_class(GHOST_MASTER_HELPER_PT_GeneralPanel)
     bpy.utils.unregister_class(GHOST_MASTER_HELPER_PT_MapEditingPanel)
     bpy.utils.unregister_class(GHOST_MASTER_HELPER_PT_GhostMasterAnimationPanel)
     bpy.utils.unregister_class(GHOST_MASTER_HELPER_PT_EntityEditingPanel)
+    bpy.utils.unregister_class(GHOST_MASTER_HELPER_PT_WaypointMapPanel)
 
 if __name__ == "__main__":
     register()

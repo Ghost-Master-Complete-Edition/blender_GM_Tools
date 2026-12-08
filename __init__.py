@@ -13,6 +13,7 @@ from . import flags
 from . import map_editing
 from . import animation
 from . import entity
+from . import waypoint_map
 
 def register():
     panels.register()
@@ -21,6 +22,7 @@ def register():
     map_editing.register()
     animation.register()
     entity.register()
+    waypoint_map.register()
     
     
 def unregister():
@@ -30,3 +32,4 @@ def unregister():
     map_editing.unregister()
     animation.unregister()
     entity.unregister()
+    waypoint_map.unregister()
