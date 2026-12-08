@@ -42,9 +42,15 @@ def draw_waylinks():
         }
     )
 
+    gpu.state.depth_test_set('LESS_EQUAL')
+    gpu.state.depth_mask_set(False)  # Don't write line depth into the depth buffer
+
     gpu.state.line_width_set(2.0)
     batch.draw(shader)
     gpu.state.line_width_set(1.0)
+
+    gpu.state.depth_mask_set(True)
+    gpu.state.depth_test_set('NONE')
 
 
 def do_waypoint_map_sanity_check():
@@ -71,7 +77,7 @@ def do_waypoint_map_sanity_check():
         for l in wls.children:
             if l.type == 'EMPTY':
 
-                l.empty_display_type = 'CUBE'
+                l.empty_display_type = 'PLAIN_AXES'
                 l.empty_display_size = 0.0001
 
                 p0_name = l.get("p0")
@@ -117,8 +123,9 @@ def disable_draw_waylinks():
 def update_waypoint_map_visibility(self, context):
 
     if self.draw_waypoint_map:
-        enable_draw_waylinks()
+        update_empties()
         update_waylink_draw_vertices()
+        enable_draw_waylinks()
     else:
         disable_draw_waylinks()
         _waypoint_links.clear()
@@ -127,6 +134,19 @@ def update_waypoint_map_visibility(self, context):
 def find_child_obj(object, child_name):
         found = next((child for child in object.children if child.name == child_name), None)
         return found
+
+def find_or_create_child_obj(parent, child_name):
+    found = next((child for child in parent.children if child.name == child_name), None)
+
+    if found is not None:
+        return found
+
+    # Create an Empty
+    obj = bpy.data.objects.new(child_name, None)
+    bpy.context.collection.objects.link(obj)
+    obj.parent = parent
+
+    return obj
 
 def get_color_for_waylink(l):
 
@@ -149,9 +169,36 @@ def get_color_for_waylink(l):
     return (1,1,1,alpha)
 
 
+def update_waylink_mesh(l, pos0, pos1):
+    mesh_name = l.name + "_Mesh"
+    obj_name = l.name + "_Visual"
+
+    # Find or create the child mesh object
+    mesh_obj = bpy.data.objects.get(obj_name)
+
+    if mesh_obj is None:
+        mesh = bpy.data.meshes.new(mesh_name)
+        mesh_obj = bpy.data.objects.new(obj_name, mesh)
+        l.objects.link(mesh_obj) if False else None
+        l_collection = l.users_collection[0]
+        l_collection.objects.link(mesh_obj)
+        mesh_obj.parent = l
+
+    mesh = mesh_obj.data
+    mesh.clear_geometry()
+    mesh.from_pydata(
+        [pos0, pos1],  # Vertices
+        [(0, 1)],  # Edges
+        []         # Faces
+    )
+    mesh.update()
+
+
 def update_waylink_draw_vertices():
 
     _waypoint_links.clear()
+
+    
 
     wmap = bpy.context.scene.objects.get("Waypoint Map")
     if (wmap):
@@ -176,8 +223,15 @@ def update_waylink_draw_vertices():
 
                         start = p0.matrix_world.translation.copy()
                         end = p1.matrix_world.translation.copy()
+
+                        #update_waylink_mesh(l, start, end)
+                        # Position the waylink empty between the nodes
+                        l.matrix_world.translation = (start + end) / 2.0
+
+                       
                         c = get_color_for_waylink(l)
                         _waypoint_links.append((start, end, c))
+
 
                         # Add an arrow if one way link
                         if (l.get("one_way") == True):
@@ -199,6 +253,29 @@ def waypoint_update_timer():
         update_waylink_draw_vertices()
     return 1.0
 
+
+def update_empties():
+    wmap = bpy.context.scene.objects.get("Waypoint Map")
+    if (wmap):
+    
+        wps = next((child for child in wmap.children if child.name == "Points"), None)
+
+        # Go through all nodes and set display to cubes of 0.01m
+        if (wps):
+            for p in wps.children:
+                if p.type == 'EMPTY':
+                    p.empty_display_type = 'CUBE'
+                    p.empty_display_size = 0.1
+            
+        wls = next((child for child in wmap.children if child.name == "Links"), None)
+
+
+        if (wls):
+            for l in wls.children:
+                if l.type == 'EMPTY':
+                    l.empty_display_type = 'SPHERE'
+                    l.empty_display_size = 0.1
+
 class OBJECT_OT_WaypointMapUpdateEmpties(bpy.types.Operator):
     """Updates display type of empties of points and links"""
     bl_idname = "object.wmap_update_empties"
@@ -206,37 +283,338 @@ class OBJECT_OT_WaypointMapUpdateEmpties(bpy.types.Operator):
     bl_options = {'REGISTER', 'UNDO'}
 
     def execute(self, context):
+        update_empties() 
+        return {'FINISHED'}
+  
+
+class OBJECT_OT_WaypointMapLinkSelectedNodes(bpy.types.Operator):
+    """Updates display type of empties of points and links"""
+    bl_idname = "object.wmap_link_selected_nodes"
+    bl_label = "Link Selected"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    def execute(self, context):
+
 
         wmap = bpy.context.scene.objects.get("Waypoint Map")
-        if (wmap):
+        if (wmap == None):
+            wpmap_error("No waypoint map")
+            return {'CANCELLED'}
+
+        wls = find_or_create_child_obj(wmap, "Links")
+
+        if (len(context.selected_objects) != 2):
+            wpmap_error("Must select 2 waypoint nodes!")
+            return {'CANCELLED'}
+
         
-            wps = next((child for child in wmap.children if child.name == "Points"), None)
 
-            # Go through all nodes and set display to cubes of 0.01m
-            if (wps):
-                for p in wps.children:
-                    if p.type == 'EMPTY':
-                        p.empty_display_type = 'CUBE'
-                        p.empty_display_size = 0.1
-                
-            wls = next((child for child in wmap.children if child.name == "Links"), None)
+        # Make sure they are waypoint nodes
+        p0 = context.selected_objects[0]
+        if (p0.parent == None or p0.parent.parent != wmap):
+            wpmap_error("Selected object is not a waypoint node!")
+            return {'CANCELLED'}
+        
+        p1 = context.selected_objects[1]
+        if (p1.parent == None or p1.parent.parent != wmap):
+            wpmap_error("Selected object is not a waypoint node!")
+            return {'CANCELLED'}
 
 
+        l = bpy.data.objects.new("link", None)
+        bpy.context.collection.objects.link(l)
+        l.parent = wls
+        
+        l["p0"] = p0.name
+        l["p1"] = p1.name
+
+        update_empties()
+        update_waylink_draw_vertices()
+
+        return {'FINISHED'}
+
+
+def find_link_for_nodes(p0, p1):
+
+    wmap = bpy.context.scene.objects.get("Waypoint Map")
+    if (wmap):
+        wps = find_child_obj(wmap, "Points")
+        if (wps):
+            wls = find_child_obj(wmap, "Links")
             if (wls):
                 for l in wls.children:
                     if l.type == 'EMPTY':
-                        l.empty_display_type = 'CUBE'
-                        l.empty_display_size = 0.0001
+
+                        p0_name = l.get("p0")
+                        p1_name = l.get("p1")
+
+                        if (p0.name == p0_name or p0.name == p1_name):
+                            if (p1.name == p0_name or p1.name == p1_name):
+                                return l
+
+    return None
+
+def get_selected_links(context):
+    wmap = bpy.context.scene.objects.get("Waypoint Map")
+    if (wmap == None):
+        wpmap_error("No waypoint map")
+        return {'CANCELLED'}
+
+    wls = find_child_obj(wmap, "Links")
+    # Is it a link selected or is it two nodes
+
+    # l = None
+
+    # if (len(context.selected_objects) == 1):
+    #     l = context.selected_objects[0]
+    #     if (l.parent != wls):
+    #         wpmap_error("Must select either 2 nodes or a link")
+    #         return None
+        
+    # elif (len(context.selected_objects) == 2):
+    #     p0 = context.selected_objects[0]
+    #     if (p0.parent == None or p0.parent.parent != wmap):
+    #         wpmap_error("Selected object is not a waypoint node!")
+    #         return None
+                
+    #     p1 = context.selected_objects[1]
+    #     if (p1.parent == None or p1.parent.parent != wmap):
+    #         wpmap_error("Selected object is not a waypoint node!")
+    #         return None
+
+    #     l = find_link_for_nodes(p0, p1)
+    #     if (l == None):
+    #         wpmap_error("These nodes aren't linked")
+    #         return None
+
+    # Filter out non links from selected objs
+    ret = []
+    for maybe_l in context.selected_objects:
+        if (maybe_l.parent == wls):
+            ret.append(maybe_l)
+
+    return ret
+
+class OBJECT_OT_WaypointMapUnlink(bpy.types.Operator):
+    """Removes a link"""
+    bl_idname = "object.wmap_unlink"
+    bl_label = "Unlink"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    def execute(self, context):
+        ls = get_selected_links(context)
+        if (len(ls) == 0):
+            return {'CANCELLED'}
+
+        for l in ls:
+            bpy.data.objects.remove(l, do_unlink=True)
+        update_empties()
+        update_waylink_draw_vertices()
 
         return {'FINISHED'}
+
+class OBJECT_OT_WaypointMapSubdivide(bpy.types.Operator):
+    """Add middle points to link"""
+    bl_idname = "object.wmap_subdiv"
+    bl_label = "Subdivide"
+    bl_options = {'REGISTER'}
+
+    num_subdivs: bpy.props.IntProperty(
+        name="Num Subdivs",
+        description="Number of new waypoints to create",
+        default=4,
+        min=1
+    )
+
+    def invoke(self, context, event):
+        return context.window_manager.invoke_props_dialog(self)
+
+    def execute(self, context):
+
+
+        if self.num_subdivs <= 0:
+            return {'CANCELLED'}
+
+        ls = get_selected_links(context)
+        if (len(ls) == 0):
+            return {'CANCELLED'}
+
+        
+
+        wmap = bpy.context.scene.objects.get("Waypoint Map")
+        wps = None
+        if (wmap):
+            wps = next((child for child in wmap.children if child.name == "Points"), None)
+        if (wps == None):
+            return {'CANCELLED'}
+
+        wls = next((child for child in wmap.children if child.name == "Links"), None)
+        if (wls == None):
+            return {'CANCELLED'}
+        
+
+        for l in ls:
+
+            one_way = l.get("one_way") == True
+            r1 = l.get("reserved_1") == True
+            r2 = l.get("reserved_2") == True
+            r3 = l.get("reserved_3") == True
+            r4 = l.get("reserved_4") == True
+            r5 = l.get("reserved_5") == True
+            r6 = l.get("reserved_6") == True
+
+            p0 = bpy.context.scene.objects.get(l["p0"])
+            p1 = bpy.context.scene.objects.get(l["p1"])
+
+            if (p0.parent == wps and p1.parent == wps):
+
+
+                # Unlink
+                bpy.data.objects.remove(l, do_unlink=True)
+
+                dir = p1.matrix_world.translation - p0.matrix_world.translation
+                subdivs = self.num_subdivs+1
+
+                increment = dir/subdivs
+                pos = p0.matrix_world.translation.copy()
+
+                pold = p0
+
+                for i in range(subdivs):
+                    pos += increment
+                    # Create node here
+
+                    new_node = None
+                    if (i+1 == subdivs):
+                        new_node = p1
+                    else:
+                        new_node = bpy.data.objects.new("wp", None)
+                        bpy.context.collection.objects.link(new_node)
+                        new_node.parent = wps
+                        new_node.matrix_world.translation = pos.copy()
+
+
+                    # Create link with node
+                    new_link = bpy.data.objects.new("link", None)
+                    bpy.context.collection.objects.link(new_link)
+                    new_link.parent = wls
+
+                    if one_way: new_link["one_way"] = True
+                    if r1: new_link["reserved_1"] = True
+                    if r2: new_link["reserved_2"] = True
+                    if r3: new_link["reserved_3"] = True
+                    if r4: new_link["reserved_4"] = True
+                    if r5: new_link["reserved_5"] = True
+                    if r6: new_link["reserved_6"] = True
+
+                    new_link["p0"] = pold.name
+                    new_link["p1"] = new_node.name
+
+                    pold = new_node
+                    
+
+        update_empties()
+        update_waylink_draw_vertices()
+
+        return {'FINISHED'}
+
+class OBJECT_OT_WaypointMapToggleOneWay(bpy.types.Operator):
+    bl_idname = "object.wmap_toggle_one_way"
+    bl_label = "Toggle One Way"
+    bl_options = {'REGISTER'}
+
+    def execute(self, context):
+        ls = get_selected_links(context)
+        if (len(ls) == 0):
+            return {'CANCELLED'}
+
+        for l in ls:
+            if (l.get("one_way") == False or l.get("one_way") == None):
+                l["one_way"] = True
+            else:
+                l["one_way"] = False
+        
+        update_waylink_draw_vertices()
+
+        return {'FINISHED'}
+
+class OBJECT_OT_WaypointMapToggleDir(bpy.types.Operator):
+    bl_idname = "object.wmap_toggle_dir"
+    bl_label = "Toggle Dir"
+    bl_options = {'REGISTER'}
+
+    def execute(self, context):
+        ls = get_selected_links(context)
+        if (len(ls) == 0):
+            return {'CANCELLED'}
+
+        for l in ls:
+            n = l["p0"]
+            l["p0"] = l["p1"]
+            l["p1"] = n
+
+        update_waylink_draw_vertices()
+
+        return {'FINISHED'}
+
+class OBJECT_OT_WaypointMapToggleReserved(bpy.types.Operator):
+    bl_idname = "object.wmap_toggle_reserved"
+    bl_label = "Toggle Reserved"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    reserved_idx: bpy.props.IntProperty(
+        name="Reserved Index",
+        default=0,
+        min=0,
+        max=5
+    )
+
+    def execute(self, context):
+        ls = get_selected_links(context)
+        if (len(ls) == 0):
+            return {'CANCELLED'}
+
+        prop = ""
+        match self.reserved_idx:
+            case 0: prop = "reserved_1"
+            case 1: prop = "reserved_2"
+            case 2: prop = "reserved_3"
+            case 3: prop = "reserved_4"
+            case 4: prop = "reserved_5"
+            case 5: prop = "reserved_6"
+            case _:
+                wpmap_error("Unknown reserved index")
+                return {'CANCELLED'}
+           
+        for l in ls:
+            if (l.get(prop) == False or l.get(prop) == None):
+                l[prop] = True
+            else:
+                l[prop] = False
+        update_waylink_draw_vertices()
+
+        return {'FINISHED'}
+    
        
 def register():
     bpy.utils.register_class(OBJECT_OT_WaypointMapUpdateEmpties)
+    bpy.utils.register_class(OBJECT_OT_WaypointMapLinkSelectedNodes)
+    bpy.utils.register_class(OBJECT_OT_WaypointMapUnlink)
+    bpy.utils.register_class(OBJECT_OT_WaypointMapSubdivide)
+    bpy.utils.register_class(OBJECT_OT_WaypointMapToggleOneWay)
+    bpy.utils.register_class(OBJECT_OT_WaypointMapToggleDir)
+    bpy.utils.register_class(OBJECT_OT_WaypointMapToggleReserved)
     if not bpy.app.timers.is_registered(waypoint_update_timer):
         bpy.app.timers.register(waypoint_update_timer)
     
 def unregister():
     bpy.utils.unregister_class(OBJECT_OT_WaypointMapUpdateEmpties)
+    bpy.utils.unregister_class(OBJECT_OT_WaypointMapLinkSelectedNodes)
+    bpy.utils.unregister_class(OBJECT_OT_WaypointMapUnlink)
+    bpy.utils.unregister_class(OBJECT_OT_WaypointMapSubdivide)
+    bpy.utils.unregister_class(OBJECT_OT_WaypointMapToggleOneWay)
+    bpy.utils.unregister_class(OBJECT_OT_WaypointMapToggleDir)
+    bpy.utils.unregister_class(OBJECT_OT_WaypointMapToggleReserved)
     if bpy.app.timers.is_registered(waypoint_update_timer):
         bpy.app.timers.unregister(waypoint_update_timer)
     

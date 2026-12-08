@@ -167,9 +167,27 @@ class GHOST_MASTER_HELPER_PT_WaypointMapPanel(bpy.types.Panel):
     def draw(self, context):
 
         layout = self.layout
-        layout.operator("object.wmap_update_empties", text="Update Empty Display")
-        layout.separator()
+        scene = context.scene
         layout.prop(context.scene, "draw_waypoint_map", text="Draw Waypoint Map", toggle=True)
+        layout.separator()
+
+        grid = layout.grid_flow(columns=2, even_columns=True, even_rows=True, align=True)
+        grid.operator("object.wmap_link_selected_nodes", text="Link Selected")
+        grid.operator("object.wmap_unlink", text="Unlink")
+        grid.operator("object.wmap_subdiv", text="Subdivide")
+        grid.operator("object.wmap_toggle_one_way", text="Toggle One Way")
+        grid.operator("object.wmap_toggle_dir", text="Toggle Dir")
+        layout.separator()
+
+        layout.label(text="Toggle Reserved Flags")
+
+        grid = layout.grid_flow(columns=3, even_columns=True, even_rows=True, align=True)
+
+        for i in range(6):
+            op = grid.operator("object.wmap_toggle_reserved", text=f"Reserved {i + 1}")
+            op.reserved_idx = i
+
+
 
         
 
